@@ -1,33 +1,41 @@
 # russl
 
-**russl** (pronounced *Russel*) is the Rust Shader Language: shaders written in Rust syntax and
-compiled at build time, so the GPU code reads like the rest of your crate and no shader compiler
-runs on the user's machine.
+russl (pronounced *Russel*) is the Rust Shader Language. You write shaders (programs that run on
+the GPU) in Rust syntax, and they compile when you build your crate. The GPU code reads like the
+rest of the crate, and no shader compiler runs on the machines of the people who use your program.
 
-Rust and WGSL already share most of their syntax. russl closes the gap with a macro and a compiler:
-source is parsed with `syn`, type-checked, lowered to a [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga)
-module, validated, and emitted as consts.
+Rust and WGSL (the shader language of WebGPU) already share most of their syntax. russl uses a
+macro and a compiler to close the gap. The compiler parses the source with `syn`, type-checks it and
+converts it into a [naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga) module. It then
+validates the module and emits the results as constants.
 
-russl has its own front end: identifiers are interned, types live in a hash-consed arena, and an
-analyzer types every expression (with WGSL's abstract literals), checks places and mutability,
-entry-point inputs and outputs and resource bindings, and warns on Rust's naming conventions and
-unused bindings. The checked module is lowered straight to naga's IR; errors point at your tokens,
-and the CLI renders them with source snippets.
+russl has its own front end (the part that reads and checks the source). It interns identifiers,
+which means that it stores each name once. It keeps types in a hash-consed arena, a store with one
+copy of each distinct type. An analyzer gives every expression a type, with the abstract literals of
+WGSL. It checks places (values that you can assign to), mutability and resource bindings. It also
+checks the inputs and outputs of entry points (the functions that the GPU starts). It warns about
+Rust naming conventions and unused bindings.
 
-Modules import each other with `use`, within a crate and across crates: a module without entry
-points is a library, `pub` items are its interface, and a shader carries only what its entry
+The compiler converts the checked module directly into the intermediate representation (IR) of naga.
+An error points at the token in your source that caused it. The `russl` command line tool shows the
+error with a snippet of that source.
+
+Modules import each other with `use`, inside a crate and across crates. A module without entry
+points is a library, and its `pub` items are its interface. A shader contains only what its entry
 points reach.
 
-A `#[pipeline]` constant is specialised at build time, never at run time: a module holding
-`#![specialize(path::to::shader)]` and `const NAME: T = value;` items expands to that shader's
-artifacts with those values.
+The compiler fixes the value of a `#[pipeline]` constant at build time, never at run time. This is
+called specialization. A module that holds `#![specialize(path::to::shader)]` and
+`const NAME: T = value;` items expands to the artifacts (compiled outputs) of that shader, with
+those values.
 
 ### Conditional source
 
-`#if`, `#elif`, `#else` and `#endif` choose source by the program's pipeline constants, before
-the source is parsed, so a condition can choose an item, a binding, a struct field, an entry
-point's parameter or a statement. A library module sees the value its shader is specialised with.
-One file can therefore be built for a device that has storage buffers and for one that has none:
+`#if`, `#elif`, `#else` and `#endif` choose source by the pipeline constants of the program. They
+apply before the compiler parses the source. A condition can therefore choose an item, a binding, a
+struct field, a parameter of an entry point or a statement. A library module sees the value that
+its shader is specialized with. For example, you can build one file for a device with storage
+buffers and for a device without them:
 
 ```rust
 #[pipeline] const TIER: u32 = 0;
@@ -41,10 +49,11 @@ One file can therefore be built for a device that has storage buffers and for on
 #endif
 ```
 
-A condition is a bool or a comparison of numbers (`==`, `!=`, `<`, `<=`, `>`, `>=`), joined with
-`!`, `&&`, `||` and brackets. Each variant is its own specialisation (`#![specialize(..)]` with
-`const TIER: u32 = 2;`) and its own set of artifacts, built at compile time; a program picks one at
-run time. A condition names a constant declared outside any conditional.
+A condition is a bool or a comparison of numbers (`==`, `!=`, `<`, `<=`, `>`, `>=`). You can combine
+conditions with `!`, `&&`, `||` and brackets. Each variant is a separate specialization
+(`#![specialize(..)]` with `const TIER: u32 = 2;`) with its own set of artifacts. The compiler
+builds each variant at compile time, and a program picks one at run time. A condition must name a
+constant that you declare outside every conditional.
 
 ## Usage
 
@@ -53,8 +62,9 @@ run time. A condition names a constant declared outside any conditional.
 russl = "0.3"
 ```
 
-A `russl!` block is one shader module. One with entry points expands to `WGSL`, `MSL`, `HLSL`,
-`SPIRV` and `GLSL` consts; one without is a library that others `use`.
+A `russl!` block is one shader module. A module with entry points expands to the constants `WGSL`,
+`MSL`, `HLSL`, `SPIRV` and `GLSL`. A module without entry points is a library that other modules
+`use`.
 
 ```rust
 mod sdf {
@@ -114,9 +124,12 @@ mod card_hard {
 }
 ```
 
-`card::WGSL` goes to wgpu or WebGPU as it is, `card::MSL` to Metal, `card::SPIRV` to Vulkan, and
-so on; `card_hard` is the same shader with `SOFT_EDGE` fixed to `false`. A mistake is reported
-by rustc at the token that caused it. Building a `Vec4` from a `Vec2` and one float:
+You can give `card::WGSL` to wgpu or WebGPU as it is. In the same way, `card::MSL` goes to Metal,
+`card::SPIRV` goes to Vulkan, and so on. `card_hard` is the same shader with `SOFT_EDGE` fixed to
+`false`.
+
+rustc reports a mistake at the token that caused it. If you build a `Vec4` from a `Vec2` and one
+float, you get this error:
 
 ```text
 error: `Vec4::new` needs 4 components, found 3
@@ -128,21 +141,29 @@ error: `Vec4::new` needs 4 components, found 3
 
 ### The host side
 
-Each module also expands to what the host needs to feed it. A struct gets a Rust twin holding
-the bytes a buffer holds, with WGSL's offsets and padding: `Scene::new(..)`, `Scene::zeroed()`,
-`scene.as_bytes()`, `Scene::SIZE` and `Scene::TINT_OFFSET`, with the layout asserted when the
-crate builds. Vectors are arrays (`Vec3` is `[f32; 3]`, but `[f32; 4]` inside an array, as its
-stride is), and a struct shared by several shaders lives in one library module whose twin they
-all use. `#![bytemuck]` adds `bytemuck::Pod`. Bindings become `SCENE_GROUP`, `SCENE_BINDING` and
-`SCENE_SIZE`, the pipeline constants as built `CONSTANTS` (wgpu's `(name, f64)` list), and a
-vertex entry point's inputs `VS_INPUTS` as (name, location, `wgpu::VertexFormat` variant).
+Each module also expands to what the host (your Rust program) needs to feed it. A struct gets a
+Rust twin (a matching Rust type) that holds the same bytes as the buffer, with the offsets and
+padding of WGSL. The twin has `Scene::new(..)`, `Scene::zeroed()`, `scene.as_bytes()`,
+`Scene::SIZE` and `Scene::TINT_OFFSET`. When your crate builds, an assertion checks this layout.
+
+Vectors are arrays. `Vec3` is `[f32; 3]`, but inside an array it is `[f32; 4]`, to match its
+stride. Several shaders can share a struct from one library module, and they all use the twin of
+that module. `#![bytemuck]` adds `bytemuck::Pod`.
+
+The host also gets these constants:
+
+- `SCENE_GROUP`, `SCENE_BINDING` and `SCENE_SIZE` for a binding
+- `CONSTANTS` for the pipeline constants as built, in the `(name, f64)` list form of wgpu
+- `VS_INPUTS` for the inputs of a vertex entry point, as (name, location, `wgpu::VertexFormat`
+  variant)
 
 ### Shader files
 
-Shaders can also live in `.russl` files, compiled from `build.rs` by `russl_build` or checked by
-the `russl` command. A directory is a module tree, laid out as Rust lays out modules:
-`shaders/shapes/ring.russl` (or `shaders/shapes/ring/mod.russl`) is `crate::shapes::ring`, and a
-file imports others with `use crate::...`, `use super::...` or `use self::...`.
+You can also put shaders in `.russl` files. `russl_build` compiles them from `build.rs`, or the
+`russl` command checks them. A directory is a module tree with the same layout as Rust modules. For
+example, `shaders/shapes/ring.russl` (or `shaders/shapes/ring/mod.russl`) is
+`crate::shapes::ring`. A file imports other files with `use crate::...`, `use super::...` or
+`use self::...`.
 
 ```rust
 // build.rs
@@ -158,21 +179,23 @@ russl check shaders/card.russl --deny-warnings   # what CI runs
 russl emit shaders/card.russl msl                # or wgsl, hlsl, glsl, spirv
 ```
 
-Each release has archives of the `russl` command for macOS, Linux and Windows, and of
-`russl-toy`, a live shader playground built with Blinc (macOS on Apple Silicon, Linux x86_64,
-Windows). `cargo install russl_cli` builds the command from source.
+Each release has archives of the `russl` command for macOS, Linux and Windows. To build the command
+from source, run `cargo install russl_cli`.
 
 ### Extensions
 
-A framework adds to russl without changing it, through `russl_compiler::Extension`:
+A framework can add to russl through `russl_compiler::Extension`, without a change to russl itself.
+An extension can add these things:
 
-- a **prelude**, a library module whose public items every module of its shaders sees;
-- **extern functions**: a shader declares `extern { fn aux(i: u32) -> Vec4; }` and the
-  extension defines it, so one shader links against a per-backend or per-tier implementation;
-- **builtins** it lowers to naga itself, for what russl source cannot say;
-- **rules** over the checked program: its bindings, entry points and pipeline constants.
+- A prelude: a library module whose public items every shader module of the framework sees.
+- Extern functions. A shader declares `extern { fn aux(i: u32) -> Vec4; }`, and the extension
+  defines the function. One shader can then link against a different implementation for each
+  backend or tier.
+- Builtins that the extension converts to naga on its own, for what russl source cannot express.
+- Rules for the checked program: its bindings, entry points and pipeline constants.
 
-Its shader macro is `russl_expand` with that extension, two functions long:
+The shader macro of a framework is `russl_expand` with that extension. The code is two functions
+long:
 
 ```rust
 #[proc_macro]
@@ -194,83 +217,118 @@ fn expander() -> russl_expand::Expander<'static> {
 }
 ```
 
-Modules written with `russl!` and with a framework's macro import each other; a program
-compiles with its root's extension. `russl_build::compile_ext` takes one too.
+Modules that use `russl!` and modules that use the macro of a framework can import each other. A
+program compiles with the extension of its root. `russl_build::compile_ext` also takes an
+extension.
 
 ### WGSL from another front end
 
-A shader language with its own front end can use russl for every other target.
-`russl_compiler::compile_wgsl(source, constants)` takes one WGSL module, with its vertex and
-fragment entry points or a compute one, and returns the same `Artifacts`: MSL, HLSL, SPIR-V and
-GLSL ES, with `reflection.native` giving each target's slots. Pipeline constants are keyed by an
-override's `@id` written as a number, else by its name; an unknown key, a key given twice, or a
-value the override's type cannot hold is an error. The reflection that comes from russl's
-own checking, such as struct twins and vertex inputs, is empty. Errors are naga's, rendered
-against the WGSL. Validation allows every naga capability, so a front end that targets WebGPU
-alone rejects the features WebGPU lacks itself.
+A shader language with its own front end can use russl for every target other than WGSL.
+`russl_compiler::compile_wgsl(source, constants)` takes one WGSL module, with a vertex and a
+fragment entry point, or with a compute entry point. It returns the same `Artifacts`: MSL, HLSL,
+SPIR-V and GLSL ES. Reflection is data that describes the compiled shader, and `reflection.native`
+gives the slots of each target.
 
-The Metal slots are numbered over every binding in the module, for each entry point, so a layout
-built for that module makes every binding visible to every stage.
+The key of a pipeline constant is the `@id` of its override (a WGSL constant that the caller can
+set), written as a number. Without an `@id`, the key is the name of the override. These cases are
+errors:
 
-The slots in `reflection.native` follow the models `native.rs` documents, for russl source and
-WGSL alike. A minor version keeps them; changing one is a breaking release.
+- An unknown key
+- A key that you give twice
+- A value that the type of the override cannot hold
+
+Some reflection comes from the checks that russl does itself, such as struct twins and vertex
+inputs. Those parts are empty for a WGSL module. naga reports the errors for this function against
+the WGSL source. Validation allows every naga capability. If your front end targets only WebGPU, it
+must itself reject the features that WebGPU does not have.
+
+For each entry point, russl numbers the Metal slots over every binding in the module. As a result,
+a layout that you build for that module makes every binding visible to every stage.
+
+The slots in `reflection.native` follow the models that `native.rs` documents, for russl source and
+for WGSL. A minor version keeps this slot numbering. A release that changes it is a breaking
+release.
+
+## Toy
+
+`russl-toy` is a live shader playground built with the
+[Blinc](https://github.com/project-blinc/Blinc) UI framework. You write russl and watch it draw. A
+sketch is the shader program that you edit. Its modules are tabs in the editor, beside the live
+preview. In the inspector, you set the pipeline constants and see what the shader binds. The panel
+under the editor and the preview holds the problems, the output for each target and a console.
+
+![russl-toy showing the inspector, the editor, the live preview, the GLSL ES output and the console](toy/screenshot.png)
+
+Each release has archives of `russl-toy` for macOS on Apple Silicon, Linux x86_64 and Windows. To
+build it from source and start it, use this command:
+
+```sh
+cd toy && cargo run --release
+```
 
 ## Design
 
-- **Rust syntax**: `fn`, `struct`, `const`, `let`, `if`/`else`, `match`, `for` over ranges,
-  method-call builtins (`v.dot(w)`, `x.clamp(a, b)`, `x.fwidth()`), texture methods
-  (`atlas.sample_level(sampler, uv, 0.0)`, `t.load(coord, 0)`, `t.dimensions()`, and
-  `map.sample_compare(sampler, uv, depth)` on a depth texture with a comparison sampler), `discard!()`,
-  swizzles on both sides of `=` (`c.xz = v`), arrays sized by constants (`[f32; TAPS * 2]`) and
-  repeated (`[0.0; N]`), `f16` and `HVec*`, Rust operators and casts.
-- **Generics**: `fn lerp<T: Float>(..)`, `fn blur<const N: u32>(w: [f32; N])`, `struct Pair<T>`
-  and `struct Ring<const N: u32>`, built once per distinct set of arguments. A call infers them
-  (through `Pair<T>` too), or names them: `zeros::<4>()`, `Pair::<Vec2> { .. }`. Bounds are
-  `Float`, `Int`, `Numeric`, `Scalar` and `Vector`.
-- **WGSL's rules, in Rust's words**: entry-point IO, bindings, and the uniform buffer layout
-  (16-byte array strides and struct alignment) are checked before naga sees the module, with
-  the error at the field.
-- **Every target, every compile**: WGSL for WebGPU, MSL for Metal, HLSL for Direct3D 12, SPIR-V
-  for Vulkan and GLSL ES for WebGL2, all at build time through naga's backends. A platform takes the
-  artifact it needs and never compiles a shader at run time. MSL targets version 2.1; a shader
-  that needs what WebGL2 lacks, such as storage buffers, has no GLSL.
-- **Native binding models**: MSL binds resources as wgpu's Metal backend does, so wgpu's
-  passthrough shader modules take it as it is; HLSL uses register = binding and space = group;
-  SPIR-V uses set = group. `Artifacts::reflection.native` lists each target's slots, and CI
-  checks every target with its own compiler (spirv-val, DXC, the Metal compiler, glslang).
-- **Modules and reuse**: a module without entry points is a library; `use` imports its `pub`
-  functions, types and bindings by path, across files and crates, and only what an entry point
-  reaches is emitted. A module that other crates import, and every module it imports, starts
-  with `#![export]`; any other stays inside its Rust module, so one file can be included under
-  several Rust modules (`#[path]`), each compiling against the imports beside it. Inspired by the
-  export, import and linking of Heaps' HXSL.
-- **Errors at your token**: never a line number in generated WGSL.
-- **Extensions**: a framework adds its own prelude, externs, builtins and rules without changing
-  the core.
+- The syntax is Rust, with `fn`, `struct`, `const`, `let`, `if`/`else`, `match` and `for` over
+  ranges. Builtins are method calls (`v.dot(w)`, `x.clamp(a, b)`, `x.fwidth()`). Texture methods
+  include `atlas.sample_level(sampler, uv, 0.0)`, `t.load(coord, 0)` and `t.dimensions()`. A depth
+  texture with a comparison sampler has `map.sample_compare(sampler, uv, depth)`. You also get
+  `discard!()` and swizzles (vector parts chosen by name) on both sides of `=` (`c.xz = v`).
+  Constants can set the size of an array (`[f32; TAPS * 2]`), and arrays can be repeated
+  (`[0.0; N]`). `f16`, `HVec*`, and Rust operators and casts work too.
+- Generics work, as in `fn lerp<T: Float>(..)`, `fn blur<const N: u32>(w: [f32; N])`,
+  `struct Pair<T>` and `struct Ring<const N: u32>`. The compiler builds each one once for each
+  distinct set of arguments. A call can infer the arguments (through `Pair<T>` too), or it can name
+  them: `zeros::<4>()`, `Pair::<Vec2> { .. }`. The bounds are `Float`, `Int`, `Numeric`, `Scalar`
+  and `Vector`.
+- russl applies the rules of WGSL to your Rust source. It checks entry-point inputs and outputs,
+  bindings, and the uniform buffer layout (16-byte array strides and struct alignment). These
+  checks run before naga sees the module, and an error points at the field that causes it.
+- Every compile produces every target at build time, through the backends of naga. The targets are
+  WGSL for WebGPU, MSL for Metal, HLSL for Direct3D 12, SPIR-V for Vulkan and GLSL ES for WebGL2.
+  A platform takes the artifact that it needs, and it never compiles a shader at run time. MSL
+  targets version 2.1. A shader has no GLSL if it needs something that WebGL2 does not have, such
+  as storage buffers.
+- Each target has its native binding model. MSL binds resources as the Metal backend of wgpu does,
+  so the passthrough shader modules of wgpu take it as it is. HLSL uses register = binding and
+  space = group. SPIR-V uses set = group. `Artifacts::reflection.native` lists the slots of each
+  target. CI checks every target with the compiler for that target (spirv-val, DXC, the Metal
+  compiler, glslang).
+- You can reuse modules. A module without entry points is a library. `use` imports its `pub`
+  functions, types and bindings by path, across files and crates. The compiler emits only what an
+  entry point reaches. If other crates import a module, that module and every module that it imports
+  must start with `#![export]`. Any other module stays inside its Rust module. You can therefore
+  include one file under several Rust modules (`#[path]`), and each one compiles against the imports
+  beside it. The export, import and linking of HXSL, from Heaps, inspired this design.
+- An error points at your token, never at a line number in generated WGSL.
+- A framework can add its own prelude, extern functions, builtins and rules without a change to the
+  core.
 
-Not goals: compiling arbitrary Rust (that is [rust-gpu](https://github.com/Rust-GPU/rust-gpu)),
-runtime compilation, or features WGSL cannot express.
+russl does not aim to compile arbitrary Rust (for that, see
+[rust-gpu](https://github.com/Rust-GPU/rust-gpu)), to compile at run time, or to offer features
+that WGSL cannot express.
 
-`fixtures/blinc_sdf` is Blinc's SDF core shader written in russl, with its simple pipeline as a
-specialisation. Blinc checks that pipeline against its own, pixel for pixel.
+`fixtures/blinc_sdf` is the SDF (signed distance field) core shader of Blinc, written in russl. Its
+simple pipeline is a specialization of that shader. Blinc compares that pipeline with its own,
+pixel for pixel.
 
 ## Crates
 
 | crate | role |
 |---|---|
 | `russl` | the facade: re-exports the macro and the small runtime types |
-| `russl_compiler` | the compiler, shared by everything else; no GPU dependency |
+| `russl_compiler` | the compiler that everything else shares, with no GPU dependency |
 | `russl_macros` | the `russl!` proc macro |
-| `russl_expand` | the expansion behind `russl!`, for a framework's own macro with its extension |
-| `russl_build` | compiles shader files and what they import from `build.rs` |
-| `russl_cli` | `russl check` and `russl emit` over shader files, for CI and for reading the output |
+| `russl_expand` | the expansion behind `russl!`, which a framework uses for its own macro and extension |
+| `russl_build` | compiles shader files, and what they import, from `build.rs` |
+| `russl_cli` | `russl check` and `russl emit` on shader files, for CI and to read the output |
 
-naga is pinned to the version [Blinc](https://github.com/project-blinc/Blinc)'s wgpu uses and moves
-with it.
+russl pins naga to the version that wgpu uses in [Blinc](https://github.com/project-blinc/Blinc).
+The pin moves when that version moves.
 
 ## Tracking
 
-Plans, bugs and work in progress live in [git-bug](https://github.com/git-bug/git-bug), in the repository itself (`refs/bugs/*`):
+Plans, bugs and work in progress are in [git-bug](https://github.com/git-bug/git-bug), inside the
+repository (`refs/bugs/*`). To fetch and list the issues, run these commands:
 
 ```sh
 git-bug pull bugs   # fetch the issues
