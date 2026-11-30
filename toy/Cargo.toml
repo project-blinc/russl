@@ -29,9 +29,5 @@ tracing-subscriber = "0.3"
 blinc_recorder = { git = "https://github.com/project-blinc/Blinc", rev = "39ea8fd78d5d00d535134d83327bcf9d2113b12b", features = ["headless"] }
 naga = { version = "=26.0.0", features = ["wgsl-in"] }
 
-# Blinc builds its shaders with russl from crates.io; the toy builds both with this checkout.
-[patch.crates-io]
-russl = { path = "../crates/russl" }
-russl_macros = { path = "../crates/russl_macros" }
-russl_expand = { path = "../crates/russl_expand" }
-russl_compiler = { path = "../crates/russl_compiler" }
+# The sketches compile with this checkout. Blinc builds its own shaders with the russl release it
+# asks for.

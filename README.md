@@ -18,7 +18,7 @@ each feature works.
 
 ```toml
 [dependencies]
-russl = "0.3"
+russl = "0.4"
 ```
 
 A `russl!` block is one shader module. A module with entry points (the functions that the GPU
@@ -118,7 +118,7 @@ modules. For example, with the root in `shaders/`, the file `shaders/shapes/ring
 
 ```toml
 [build-dependencies]
-russl_build = "0.3"
+russl_build = "0.4"
 ```
 
 ```rust
