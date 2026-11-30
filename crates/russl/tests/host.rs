@@ -117,3 +117,23 @@ fn a_generic_struct_instance_has_a_twin() {
     assert_eq!(generic::PairVec3::B_OFFSET, 16);
     assert_eq!(p.as_bytes().len(), 32);
 }
+
+mod pushed {
+    russl::russl! {
+        pub struct Draw { pub offset: Vec2, pub tint: Vec4 }
+        static DRAW: Immediate<Draw>;
+
+        #[fragment]
+        #[location(0)]
+        fn fs() -> Vec4 { DRAW.tint + Vec4::new(DRAW.offset, 0.0, 0.0) }
+    }
+}
+
+#[test]
+fn an_immediate_has_a_size_and_a_twin() {
+    assert_eq!(pushed::DRAW_SIZE, 32);
+    assert_eq!(pushed::DRAW_SIZE as usize, pushed::Draw::SIZE);
+    let d = pushed::Draw::new([1.0; 2], [2.0; 4]);
+    assert_eq!(d.as_bytes().len(), 32);
+    assert!(pushed::GLSL.iter().all(|(_, source)| !source.is_empty()));
+}

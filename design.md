@@ -76,8 +76,9 @@ the code around it gives it a type, as in WGSL. The analyzer also applies rules 
 - Places (values that you can assign to) and mutability.
 - The inputs and outputs of entry points (the functions that the GPU starts).
 - Resource bindings.
-- The layout of uniform buffers. Array elements are 16 bytes apart. A member whose type is a struct
-  starts on a 16-byte boundary. An error points at the field that breaks a rule.
+- The layout of uniform buffers and [immediate data](#immediate-data). Array elements are 16 bytes
+  apart. A member whose type is a struct starts on a 16-byte boundary. An error points at the field
+  that breaks a rule.
 - Recursion, which no target supports.
 
 It warns about Rust naming conventions and unused items.
@@ -194,6 +195,29 @@ Each variant is a separate specialization (`#![specialize(..)]` with `const TIER
 its own artifacts. The compiler builds each variant
 at compile time, and the program picks one at run time.
 
+## Immediate data
+
+Immediate data is a small block of settings that the host sends with each draw or dispatch, without
+a buffer. naga 26 and wgpu 26 call it a push constant. You declare it without a group or a binding:
+
+```rust
+struct Draw { offset: Vec2, scale: f32 }
+static DRAW: Immediate<Draw>;
+```
+
+These rules apply:
+
+- The type is a struct, with the layout of a uniform buffer.
+- A shader program has one immediate at most.
+- The shader cannot write to it.
+
+The host gets the twin of the struct and the constant `DRAW_SIZE`. In wgpu 26, the device needs the
+`PUSH_CONSTANTS` feature. The pipeline layout needs one push constant range from 0 to `DRAW_SIZE`
+that is visible to every stage of the module.
+
+A browser with WebGPU does not accept the WGSL of such a module, which says `var<push_constant>`. On
+OpenGL and WebGL2, wgpu sets the values as plain uniforms, and it offers 256 bytes.
+
 ## Conversion to naga
 
 The compiler converts the analyzed program directly into the intermediate representation (IR) of
@@ -229,10 +253,13 @@ CI compiles the outputs of its test shaders with spirv-val, DXC, the Metal compi
 Each target numbers resources in its own way:
 
 - MSL uses the assignment of the Metal backend in wgpu, for a layout with every binding of the
-  module visible to every stage. The passthrough shader modules of wgpu accept this MSL.
-- HLSL uses register = binding and space = group. Samplers go through the sampler heap of naga.
-- SPIR-V uses descriptor set = group and binding = binding.
-- GLSL ES combines textures with samplers. `reflection.native` gives the names to bind.
+  module visible to every stage. An immediate takes buffer 0 of every stage, and the other buffers
+  start at 1. wgpu 26 loads this MSL through a passthrough shader module in compute pipelines only.
+- HLSL uses register = binding and space = group. Samplers go through the sampler heap of naga. An
+  immediate is at `b0, space254`.
+- SPIR-V uses descriptor set = group and binding = binding. An immediate is the push constant block.
+- GLSL ES combines textures with samplers. `reflection.native` gives the names to bind. An immediate
+  becomes plain uniforms, which `reflection.native` lists with their byte offsets.
 
 The compiler returns an `Artifacts` value, and its `reflection` field holds data that describes the
 compiled shader. `reflection.native` lists the slots of each target. These numbers are a contract:
@@ -247,6 +274,7 @@ Each module also expands to Rust items for the host:
   `Card::zeroed()`, `card.as_bytes()`, `Card::SIZE` and an offset for each field, such as
   `Card::COLOR_OFFSET`. The build asserts its size and offsets.
 - `CARD_GROUP`, `CARD_BINDING` and `CARD_SIZE` for a binding named `CARD`.
+- `DRAW_SIZE` for [immediate data](#immediate-data) named `DRAW`.
 - `CONSTANTS`, the pipeline constants as built, in the `(name, f64)` list form of wgpu.
 - `VS_INPUTS` for the inputs of a vertex entry point named `vs`, as (name, location, name of the
   `wgpu::VertexFormat` variant).
@@ -276,7 +304,7 @@ A framework implements `russl_compiler::Extension` to add to the language:
   supplies the definition. The signature of the definition must match the declaration. One shader
   can then link against a different implementation for each backend or tier.
 - Builtins that the extension converts to naga itself, for what russl source cannot express.
-- Rules over the analyzed program: its bindings, entry points and constants.
+- Rules over the analyzed program: its bindings, immediate data, entry points and constants.
 
 The shader macro of a framework is `russl_expand` with that extension. A procedural macro crate
 (here `my_macros`) holds this code, where `MyExtension` is the type of the framework:

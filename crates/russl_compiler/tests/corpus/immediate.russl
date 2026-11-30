@@ -1,0 +1,40 @@
+struct Light { dir: Vec3, power: f32 }
+
+struct Draw {
+    offset: Vec2,
+    scale: f32,
+    flags: u32,
+    shear: Mat2,
+    light: Light,
+    tints: [Vec4; 2],
+    count: i32,
+    uv: Vec2,
+}
+
+struct VsOut {
+    #[builtin(position)] pos: Vec4,
+    #[location(0)] uv: Vec2,
+}
+
+static DRAW: Immediate<Draw>;
+#[group(0)] #[binding(0)] static VIEW: Uniform<Vec4>;
+#[group(0)] #[binding(1)] static ATLAS: Texture2D<f32>;
+#[group(0)] #[binding(2)] static SMOOTH: Sampler;
+
+#[vertex]
+fn vs(#[builtin(vertex_index)] vi: u32) -> VsOut {
+    let corner = Vec2::new((vi & 1u32) as f32, (vi >> 1u32) as f32);
+    let p = DRAW.shear * corner * DRAW.scale + DRAW.offset;
+    VsOut { pos: Vec4::new(p / VIEW.xy, 0.0, 1.0), uv: corner * DRAW.uv }
+}
+
+#[fragment]
+#[location(0)]
+fn fs(input: VsOut) -> Vec4 {
+    let mut c = ATLAS.sample(SMOOTH, input.uv) * DRAW.tints[0] + DRAW.tints[1];
+    c.x += DRAW.light.dir.z * DRAW.light.power + DRAW.shear[1].y;
+    if DRAW.flags > 0u32 {
+        c.y += DRAW.count as f32;
+    }
+    c
+}

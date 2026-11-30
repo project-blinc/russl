@@ -79,6 +79,8 @@ impl Emit<'_> {
 pub struct ProgramView {
     /// The resources the program binds: the root's and those its entry points reach.
     pub bindings: Vec<BindingView>,
+    /// The immediate data the program declares or reaches.
+    pub immediate: Option<ImmediateView>,
     pub entry_points: Vec<EntryView>,
     /// The root module's constants.
     pub constants: Vec<ConstView>,
@@ -103,6 +105,14 @@ pub enum BindingKind {
     },
     /// A texture or a sampler.
     Handle,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImmediateView {
+    pub name: String,
+    /// The struct as russl spells it.
+    pub ty: String,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -223,7 +233,7 @@ pub(crate) fn view(
                 Space::Uniform => BindingKind::Uniform,
                 Space::Storage { writable } => BindingKind::Storage { writable },
                 Space::Handle => BindingKind::Handle,
-                Space::Private | Space::Workgroup => return None,
+                Space::Private | Space::Workgroup | Space::Immediate => return None,
             };
             Some(BindingView {
                 name: names.get(g.name).to_string(),
@@ -235,6 +245,16 @@ pub(crate) fn view(
             })
         })
         .collect();
+    let immediate = analysis
+        .emitted
+        .iter()
+        .map(|g| &module.globals[g.index()])
+        .find(|g| g.space == Space::Immediate)
+        .map(|g| ImmediateView {
+            name: names.get(g.name).to_string(),
+            ty: types.name(g.ty, names),
+            span: spans.get(g.span),
+        });
     let entry_points = module
         .functions
         .iter()
@@ -265,6 +285,7 @@ pub(crate) fn view(
         .collect();
     ProgramView {
         bindings,
+        immediate,
         entry_points,
         constants,
     }

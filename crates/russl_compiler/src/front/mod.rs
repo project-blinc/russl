@@ -571,7 +571,7 @@ impl Front<'_> {
                 _ => {
                     self.sink.error(
                         d.ty.span(),
-                        "a resource is `Uniform<T>`, `Storage<T>`, `StorageMut<T>`, `Workgroup<T>`, a texture or a sampler",
+                        "a resource is `Uniform<T>`, `Storage<T>`, `StorageMut<T>`, `Immediate<T>`, `Workgroup<T>`, a texture or a sampler",
                     );
                     hir::Space::Handle
                 }
@@ -580,10 +580,17 @@ impl Front<'_> {
         let group = attrs::int(&d.attrs, "group", self.sink);
         let binding = attrs::int(&d.attrs, "binding", self.sink);
         let binding = match (space, group, binding) {
-            (hir::Space::Workgroup, None, None) => None,
+            (hir::Space::Workgroup | hir::Space::Immediate, None, None) => None,
             (hir::Space::Workgroup, ..) => {
                 self.sink
                     .error(d.ident.span(), "workgroup memory takes no binding");
+                None
+            }
+            (hir::Space::Immediate, ..) => {
+                self.sink.error(
+                    d.ident.span(),
+                    "immediate data takes no `#[group]` or `#[binding]`",
+                );
                 None
             }
             (_, Some(g), Some(b)) => Some((g, b)),

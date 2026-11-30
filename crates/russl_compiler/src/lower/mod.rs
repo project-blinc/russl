@@ -371,6 +371,7 @@ impl Lower<'_> {
                     naga::StorageAccess::LOAD
                 },
             },
+            hir::Space::Immediate => naga::AddressSpace::PushConstant,
             hir::Space::Handle => naga::AddressSpace::Handle,
             hir::Space::Private => naga::AddressSpace::Private,
             hir::Space::Workgroup => naga::AddressSpace::WorkGroup,

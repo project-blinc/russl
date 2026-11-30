@@ -93,6 +93,8 @@ pub enum Space {
     Storage {
         writable: bool,
     },
+    /// Settings sent with each draw: a push constant in naga 26.
+    Immediate,
     /// Textures and samplers.
     Handle,
     Private,

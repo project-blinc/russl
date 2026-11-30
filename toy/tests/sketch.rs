@@ -70,6 +70,18 @@ fn the_frame_uniform_is_laid_out_as_blinc_fills_it() {
 }
 
 #[test]
+fn immediate_data_is_refused_since_the_preview_sends_none() {
+    let src = "struct Push { x: f32 }\nstatic PUSH: Immediate<Push>;\n#[fragment]\n#[location(0)]\nfn fs_main(input: Frag) -> Vec4 {\n    Vec4::splat(PUSH.x + input.uv.x)\n}\n";
+    let problems = compile(src, &[]).err().expect("an error");
+    assert_eq!(problems[0].line, Some(2), "{problems:?}");
+    assert!(
+        problems[0].text().contains("`PUSH` has nothing behind it"),
+        "{}",
+        problems[0].text()
+    );
+}
+
+#[test]
 fn an_error_is_on_the_sketchs_own_line() {
     let src = "#[fragment]\n#[location(0)]\nfn fs_main(input: Frag) -> Vec4 {\n    Vec4::new(input.uv, true)\n}\n";
     let problems = compile(src, &[]).err().expect("an error");

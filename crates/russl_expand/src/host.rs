@@ -1,5 +1,5 @@
 //! Rust for the host side of a module: a twin of each struct with the bytes a buffer holds,
-//! and constants for its bindings, pipeline constants and vertex inputs.
+//! and constants for its bindings, immediate, pipeline constants and vertex inputs.
 //!
 //! A twin is `#[repr(C)]` with explicit padding, so it has no padding bytes of its own: its
 //! bytes are exactly a buffer's. Vectors are arrays (`Vec3` is `[f32; 3]`), a `Vec3` an array
@@ -66,6 +66,19 @@ pub fn items(r: &Reflection, bytemuck: bool) -> Tokens {
             #size
         }
     });
+    let immediate = r.immediate.iter().map(|i| {
+        let ident = format_ident!("{}_SIZE", i.name.to_uppercase());
+        let size = i.size;
+        let doc = format!(
+            "The bytes of `{}`, the immediate data: its push constant range is `0..` this.",
+            i.name
+        );
+        quote! {
+            #[doc = #doc]
+            #[allow(dead_code)]
+            pub const #ident: u32 = #size;
+        }
+    });
     let constants = r.constants.iter().map(|(name, v)| {
         let v = match v {
             ConstValue::Bool(b) => f64::from(u8::from(*b)),
@@ -94,6 +107,7 @@ pub fn items(r: &Reflection, bytemuck: bool) -> Tokens {
         #(#imports)*
         #(#twins)*
         #(#bindings)*
+        #(#immediate)*
         /// The pipeline constants as this module was built with them, as wgpu lists them.
         #[allow(dead_code)]
         pub const CONSTANTS: &[(&str, f64)] = &[#(#constants),*];

@@ -89,6 +89,15 @@ impl Extension for ToyExtension {
                 ),
             ));
         }
+        if let Some(i) = &program.immediate {
+            report.push(Diagnostic::error(
+                i.span,
+                format!(
+                    "the preview sends no immediate data; `{}` has nothing behind it",
+                    i.name
+                ),
+            ));
+        }
         let fragment = program
             .entry_points
             .iter()

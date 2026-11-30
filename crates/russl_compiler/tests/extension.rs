@@ -63,6 +63,12 @@ impl Extension for Toy {
                 report.push(Diagnostic::error(b.span, "FRAME is a uniform"));
             }
         }
+        if let Some(i) = &program.immediate {
+            report.push(Diagnostic::error(
+                i.span,
+                format!("toy sends no immediate data; `{}` is a `{}`", i.name, i.ty),
+            ));
+        }
     }
 }
 
@@ -157,6 +163,20 @@ fn the_extension_rules_the_bindings() {
         d.message
     );
     assert_eq!(d.span.start().line, 1);
+}
+
+#[test]
+fn the_extension_rules_the_immediate() {
+    let d = first_error(
+        "struct Push { x: f32 }\nstatic PUSH: Immediate<Push>;\n#[fragment]\n#[location(0)]\nfn fs() -> Vec4 { Vec4::splat(PUSH.x) }",
+    );
+    assert!(
+        d.message
+            .contains("toy sends no immediate data; `PUSH` is a `Push`"),
+        "{}",
+        d.message
+    );
+    assert_eq!(d.span.start().line, 2);
 }
 
 #[test]

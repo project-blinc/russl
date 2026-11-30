@@ -222,6 +222,7 @@ impl Checker<'_> {
     fn bindings(&mut self, reachable: &std::collections::HashSet<FnId>) {
         let emitted = self.emitted(reachable);
         let mut seen: HashMap<(u32, u32), Symbol> = HashMap::new();
+        let mut immediate: Option<Symbol> = None;
         for g in 0..self.module.globals.len() {
             if !emitted.contains(&g) {
                 continue;
@@ -257,8 +258,19 @@ impl Checker<'_> {
                     if runtime {
                         self.warn_or_error(span, true, "a runtime-sized array is a storage buffer's whole type or its struct's last field");
                     } else if space == Space::Uniform {
-                        self.uniform_layout(ty, span);
+                        self.uniform_layout(ty, "a uniform buffer", span);
                     }
+                }
+                Space::Immediate => {
+                    if let Some(other) = immediate.replace(name) {
+                        let other = self.names.get(other).to_string();
+                        self.warn_or_error(
+                            span,
+                            true,
+                            &format!("a shader program has one immediate, and `{other}` is already one: put both in one struct"),
+                        );
+                    }
+                    self.immediate_type(ty, span);
                 }
                 Space::Handle
                     if !matches!(
@@ -274,6 +286,35 @@ impl Checker<'_> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Immediate data is a struct the host can send, laid out as a uniform buffer.
+    fn immediate_type(&mut self, ty: TypeId, span: SpanId) {
+        match self.types.get(ty) {
+            Type::Struct(_) => {}
+            Type::Error => return,
+            _ => {
+                let n = self.ty_name(ty);
+                self.warn_or_error(
+                    span,
+                    true,
+                    &format!("`Immediate<T>` takes a struct, not `{n}`"),
+                );
+                return;
+            }
+        }
+        if !self.types.host_shareable(ty) {
+            let n = self.ty_name(ty);
+            self.warn_or_error(
+                span,
+                true,
+                &format!("`{n}` cannot be shared with the host: no `bool` in immediate data"),
+            );
+        } else if self.contains_runtime_array(ty) {
+            self.warn_or_error(span, true, "immediate data has no runtime-sized array");
+        } else {
+            self.uniform_layout(ty, "immediate data", span);
         }
     }
 

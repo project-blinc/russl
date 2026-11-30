@@ -27,8 +27,8 @@ mod types;
 
 pub use diag::{Diagnostic, Severity};
 pub use extension::{
-    BindingKind, BindingView, Builtin, ConstView, Emit, EntryView, Extension, NoExtension,
-    ProgramView,
+    BindingKind, BindingView, Builtin, ConstView, Emit, EntryView, Extension, ImmediateView,
+    NoExtension, ProgramView,
 };
 pub use files::{Program, SourceFile};
 pub use native::{
@@ -37,8 +37,8 @@ pub use native::{
 };
 pub use preprocess::all_branches;
 pub use reflect::{
-    BindingLayout, FieldLayout, HostScalar, HostType, Reflection, StructImport, StructLayout,
-    VertexInput, VertexInputs,
+    BindingLayout, FieldLayout, HostScalar, HostType, ImmediateLayout, Reflection, StructImport,
+    StructLayout, VertexInput, VertexInputs,
 };
 #[cfg(feature = "ariadne")]
 pub use render::{render, render_program};

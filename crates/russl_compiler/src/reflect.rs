@@ -13,6 +13,8 @@ pub struct Reflection {
     pub structs: Vec<StructLayout>,
     /// The resources the program binds.
     pub bindings: Vec<BindingLayout>,
+    /// The immediate data the program declares.
+    pub immediate: Option<ImmediateLayout>,
     /// The module's pipeline constants, at the values this artifact was built with.
     pub constants: Vec<(String, crate::ConstValue)>,
     /// What each vertex entry point reads from vertex buffers.
@@ -98,6 +100,14 @@ pub struct BindingLayout {
     pub size: Option<u32>,
 }
 
+/// Settings sent with each draw: a push constant range from 0 to `size` in wgpu 26.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImmediateLayout {
+    pub name: String,
+    /// The size of its struct.
+    pub size: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct VertexInputs {
     pub entry_point: String,
@@ -170,6 +180,14 @@ pub(crate) fn program(
             })
         })
         .collect();
+    let immediate = emitted
+        .iter()
+        .map(|g| &module.globals[g.index()])
+        .find(|g| g.space == hir::Space::Immediate)
+        .map(|g| ImmediateLayout {
+            name: names.get(g.name).to_string(),
+            size: types.size_align(g.ty).0,
+        });
     let vertex_inputs = module
         .functions
         .iter()
@@ -226,6 +244,7 @@ pub(crate) fn program(
     Reflection {
         structs,
         bindings,
+        immediate,
         constants: Vec::new(),
         vertex_inputs,
         struct_imports,

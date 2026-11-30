@@ -50,6 +50,17 @@ pub fn emit(
     .validate(&module)
     .map_err(|e| format!("specialised module: {}", e.as_inner()))?;
     let (module, info) = (&module, &info);
+    // The native slots hold one immediate; russl source is checked for this with spans.
+    let immediates = module
+        .global_variables
+        .iter()
+        .filter(|(_, g)| g.space == naga::AddressSpace::PushConstant)
+        .count();
+    if immediates > 1 {
+        return Err(format!(
+            "a module has one immediate at most, and this one has {immediates}: put them in one struct"
+        ));
+    }
     let wgsl = naga::back::wgsl::write_string(module, info, naga::back::wgsl::WriterFlags::empty())
         .map_err(|e| fail("WGSL", &e))?;
     // One version for every device: MSL 2.1 runs on macOS 10.14 and iOS 12 onwards. Resources
@@ -69,9 +80,13 @@ pub fn emit(
     )
     .map_err(|e| fail("MSL", &e))?;
     let mut hlsl = String::new();
+    let hlsl_options = naga::back::hlsl::Options {
+        push_constants_target: Some(crate::native::hlsl_immediate_target()),
+        ..Default::default()
+    };
     naga::back::hlsl::Writer::new(
         &mut hlsl,
-        &naga::back::hlsl::Options::default(),
+        &hlsl_options,
         &naga::back::hlsl::PipelineOptions::default(),
     )
     .write(module, info, None)
@@ -163,6 +178,7 @@ pub fn emit(
             native: crate::native::NativeBindings {
                 msl: msl_bindings,
                 hlsl: crate::native::hlsl(module),
+                hlsl_immediate: crate::native::hlsl_immediate(module),
                 glsl: glsl_bindings,
             },
             ..Default::default()

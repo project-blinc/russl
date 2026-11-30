@@ -109,6 +109,7 @@ pub fn address_space(ty: &syn::Type) -> (Option<Space>, &syn::Type) {
             "Storage" => Space::Storage { writable: false },
             "StorageMut" => Space::Storage { writable: true },
             "Workgroup" => Space::Workgroup,
+            "Immediate" => Space::Immediate,
             _ => return (None, ty),
         };
         return (Some(space), inner);
